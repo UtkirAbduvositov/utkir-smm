@@ -47,13 +47,12 @@ log = logging.getLogger("bot")
 
 # ---- Menyu ----
 MENU_ROWS = [
-    ("🎮 Donat", "🧾 Katalog"),
-    ("📦 Xizmatlar", "⭐ Premium"),
-    ("⭐ Premium", "🤖 Bot yaratish"),
-    ("💳 To'lov qilish", "👤 Hisobim"),
-    ("🛒 Buyurtmalar", "💰 Pul ishlash"),
-    ("📚 Qoidalar", "🤝 Hamkorlik"),
-    ("📖 Qo'llanma / Murojaat",),
+    ("📦 Xizmatlar", "💳 To'lov qilish"),
+    ("👤 Hisobim", "🛒 Buyurtmalar"),
+    ("💰 Pul ishlash", "📚 Bot qoidalari"),
+    ("🤝 Hamkorlik", "🆘 Qo'llab-quvvatlash"),
+    ("👥 Adminlar", "📩 Murojaat"),
+    ("📖 Qo'llanma",),
 ]
 
 # Katalog va buyurtma tugmalari alohida handler'larda, qolganlari shu yerda
