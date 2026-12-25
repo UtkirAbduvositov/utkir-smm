@@ -1,1 +1,14 @@
-[]
+[
+  {"name": "PUBG Mobile", "products": []},
+  {"name": "Mobile Legends", "products": []},
+  {"name": "Free Fire", "products": []},
+  {"name": "Honor of Kings", "products": []},
+  {"name": "Genshin Impact", "products": []},
+  {"name": "Call of Duty Mobile", "products": []},
+  {"name": "Clash of Clans", "products": []},
+  {"name": "Clash Royale", "products": []},
+  {"name": "Brawl Stars", "products": []},
+  {"name": "Roblox", "products": []},
+  {"name": "Standoff 2", "products": []},
+  {"name": "eFootball", "products": []}
+]
