@@ -13,6 +13,8 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
     CallbackQuery,
     FSInputFile,
     InlineKeyboardButton,
@@ -556,6 +558,31 @@ def build_bot() -> Bot:
     return Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
 
+USER_COMMANDS = [BotCommand(command="start", description="Botni ishga tushirish")]
+
+ADMIN_COMMANDS = USER_COMMANDS + [
+    BotCommand(command="admin", description="Admin panel va yordam"),
+    BotCommand(command="addgame", description="O'yin qo'shish"),
+    BotCommand(command="addprod", description="Mahsulot qo'shish"),
+    BotCommand(command="games", description="O'yinlar ro'yxati"),
+    BotCommand(command="products", description="Mahsulotlar ro'yxati"),
+    BotCommand(command="delprod", description="Mahsulotni o'chirish"),
+    BotCommand(command="orders", description="Yangi buyurtmalar"),
+    BotCommand(command="done", description="Buyurtmani bajarildi deb belgilash"),
+]
+
+
+async def set_commands(bot: Bot):
+    # Oddiy foydalanuvchilar: faqat /start
+    await bot.set_my_commands(USER_COMMANDS)
+    # Adminlar: admin buyruqlari ham ko'rinadi
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.set_my_commands(ADMIN_COMMANDS, scope=BotCommandScopeChat(chat_id=admin_id))
+        except Exception as exc:
+            log.warning("Admin buyruqlari o'rnatilmadi %s: %s", admin_id, exc)
+
+
 async def on_startup(bot: Bot):
     # Telegram'ga webhook manzilini bildiramiz: xabar kelganda shu manzilga so'rov boradi
     await bot.set_webhook(
@@ -563,6 +590,7 @@ async def on_startup(bot: Bot):
         secret_token=WEBHOOK_SECRET,
         drop_pending_updates=True,
     )
+    await set_commands(bot)
     log.info("Webhook o'rnatildi: %s%s", PUBLIC_URL, WEBHOOK_PATH)
 
 
