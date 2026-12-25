@@ -1227,6 +1227,31 @@ ADMIN_COMMANDS = USER_COMMANDS + [
 ]
 
 
+# /start bosilishidan oldin bo'sh chatda ko'rinadigan matn (512 belgigacha)
+BOT_DESCRIPTION = """👋 Assalomu alaykum!
+
+🎮 O'yinlarga donat va giftlar
+⭐ Telegram Stars va Premium
+📢 Reklama, post va dizayn
+🤖 Telegram bot yaratish
+
+✅ Buyurtma holatini botning o'zida kuzatasiz
+🔒 Parol va SMS kod so'ralmaydi
+
+👤 Admin: @Utkir_Abduvositov
+
+👇 Boshlash uchun pastdagi tugmani bosing"""
+
+
+async def set_description(bot: Bot):
+    try:
+        if (await bot.get_my_description()).description != BOT_DESCRIPTION:
+            await bot.set_my_description(description=BOT_DESCRIPTION)
+        log.info("Bot tavsifi o'rnatildi")
+    except Exception as exc:  # tavsif xatosi botni to'xtatmasin
+        log.warning("Bot tavsifi o'rnatilmadi: %s", exc)
+
+
 async def set_commands(bot: Bot):
     # Oddiy foydalanuvchilar: faqat /start
     await bot.set_my_commands(USER_COMMANDS)
@@ -1246,6 +1271,7 @@ async def on_startup(bot: Bot):
         drop_pending_updates=True,
     )
     await set_commands(bot)
+    await set_description(bot)
     log.info("Webhook o'rnatildi: %s%s", PUBLIC_URL, WEBHOOK_PATH)
 
 
