@@ -58,14 +58,13 @@ MENU_ROWS = [
 
 # Katalog va buyurtma tugmalari alohida handler'larda, qolganlari shu yerda
 REPLIES = {
-    "📦 Xizmatlar": "📦 Xizmatlar ro'yxati tez orada qo'shiladi.",
-    "⭐ Premium": "⭐ Premium tariflar tez orada e'lon qilinadi.",
-    "🤖 Bot yaratish": "🤖 Bot yaratish xizmati bo'yicha ma'lumot tez orada qo'shiladi.",
     "💳 To'lov qilish": "💳 To'lov usullari tez orada qo'shiladi.",
     "💰 Pul ishlash": "💰 Hamkorlik va daromad bo'yicha ma'lumot tez orada qo'shiladi.",
-    "📚 Qoidalar": "📚 Foydalanish qoidalari tez orada e'lon qilinadi.",
-    "🤝 Hamkorlik": "🤝 Hamkorlik uchun murojaat: @your_admin",
-    "📖 Qo'llanma / Murojaat": "📖 Qo'llanma tez orada. Murojaat uchun: @your_admin",
+    "📚 Bot qoidalari": "📚 Foydalanish qoidalari tez orada e'lon qilinadi.",
+    "🤝 Hamkorlik": "🤝 Hamkorlik uchun murojaat: @Utkir_Abduvositov",
+    "🆘 Qo'llab-quvvatlash": "🆘 Yordam uchun yozing: @Utkir_Abduvositov",
+    "👥 Adminlar": "👥 Adminlar: @Utkir_Abduvositov",
+    "📖 Qo'llanma": "📖 Qo'llanma tez orada qo'shiladi.",
 }
 
 # Har bir bo'limga mos rasm: assets/<kalit>.png
@@ -267,6 +266,10 @@ class GiftFlow(StatesGroup):
     waiting_request = State()
 
 
+class AppealFlow(StatesGroup):
+    waiting_text = State()
+
+
 async def notify_admins(bot: Bot, text: str):
     for admin_id in ADMIN_IDS:
         try:
@@ -436,7 +439,7 @@ async def got_player_id(message: Message, state: FSMContext, bot: Bot):
             log.warning("Adminga xabar yuborilmadi %s: %s", admin_id, exc)
 
 
-@dp.message(F.text == "🎮 Donat")
+@dp.message(F.text.in_({"📦 Xizmatlar", "🎮 Donat"}))
 async def donat(message: Message):
     await send_with_image(
         message,
@@ -615,7 +618,27 @@ async def account(message: Message):
 @dp.message(F.text.in_(REPLIES.keys()))
 async def static_reply(message: Message):
     label = message.text
-    await send_with_image(message, MENU_IMAGES[label], REPLIES[label])
+    await send_with_image(message, MENU_IMAGES.get(label, ""), REPLIES[label])
+
+
+@dp.message(F.text == "📩 Murojaat")
+async def appeal_start(message: Message, state: FSMContext):
+    await state.set_state(AppealFlow.waiting_text)
+    await message.answer("📩 Murojaatingizni yozing. Admin tez orada javob beradi.")
+
+
+@dp.message(AppealFlow.waiting_text)
+async def appeal_got(message: Message, state: FSMContext, bot: Bot):
+    text = (message.text or "").strip()
+    await state.clear()
+    if not text:
+        await message.answer("❌ Bo'sh xabar. Qaytadan yuboring.")
+        return
+    await message.answer("✅ Murojaatingiz yuborildi. Rahmat!")
+    await notify_admins(
+        bot,
+        f"📩 Yangi murojaat\nFoydalanuvchi: @{message.from_user.username or '—'} ({message.from_user.id})\n\n{text}",
+    )
 
 
 # ---- Admin buyruqlari ----
