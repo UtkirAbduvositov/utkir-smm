@@ -1,13 +1,16 @@
 import logging
 import os
+import secrets
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatMemberStatus, ParseMode
 from aiogram.filters import CommandStart
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiogram.types import (
     CallbackQuery,
     FSInputFile,
@@ -219,16 +222,58 @@ async def admin_stats(message: Message):
     await message.answer(f"📊 Foydalanuvchilar: {users}\n🛒 Buyurtmalar: {orders_cnt}")
 
 
-async def main():
+WEBHOOK_PATH = "/webhook"
+PORT = int(os.getenv("PORT", "10000"))
+# Render web service'da RENDER_EXTERNAL_URL avtomatik beriladi (masalan https://utkir-smm.onrender.com)
+PUBLIC_URL = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL", "")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET") or secrets.token_urlsafe(32)
+
+
+def build_bot() -> Bot:
     if not BOT_TOKEN:
-        raise SystemExit("BOT_TOKEN .env faylida ko'rsatilmagan.")
-    init_db()
-    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    log.info("Bot ishga tushdi")
+        raise SystemExit("BOT_TOKEN ko'rsatilmagan (Render Environment yoki .env).")
+    return Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+
+async def on_startup(bot: Bot):
+    # Telegram'ga webhook manzilini bildiramiz: xabar kelganda shu manzilga so'rov boradi
+    await bot.set_webhook(
+        url=f"{PUBLIC_URL}{WEBHOOK_PATH}",
+        secret_token=WEBHOOK_SECRET,
+        drop_pending_updates=True,
+    )
+    log.info("Webhook o'rnatildi: %s%s", PUBLIC_URL, WEBHOOK_PATH)
+
+
+async def health(_request: web.Request) -> web.Response:
+    return web.Response(text="ok")
+
+
+def run_webhook(bot: Bot):
+    dp.startup.register(on_startup)
+    app = web.Application()
+    app.router.add_get("/", health)
+    app.router.add_get("/health", health)
+    SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=WEBHOOK_SECRET).register(
+        app, path=WEBHOOK_PATH
+    )
+    setup_application(app, dp, bot=bot)
+    web.run_app(app, host="0.0.0.0", port=PORT)
+
+
+async def run_polling(bot: Bot):
+    # Lokal ishga tushirish uchun (PUBLIC_URL bo'lmasa)
+    await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
 
 if __name__ == "__main__":
-    import asyncio
+    init_db()
+    bot = build_bot()
+    log.info("Bot ishga tushdi")
+    if PUBLIC_URL:
+        run_webhook(bot)
+    else:
+        import asyncio
 
-    asyncio.run(main())
+        asyncio.run(run_polling(bot))
