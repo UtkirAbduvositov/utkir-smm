@@ -29,6 +29,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+# Web App havolasi (ixtiyoriy). Bo'sh bo'lsa, gift bo'limida Web App tugmasi o'rniga matn chiqadi
+WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 DB_PATH = os.getenv("DB_PATH", "bot.db")
 ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
 
@@ -45,7 +47,8 @@ log = logging.getLogger("bot")
 
 # ---- Menyu ----
 MENU_ROWS = [
-    ("🧾 Katalog", "📦 Xizmatlar"),
+    ("🎮 Donat", "🧾 Katalog"),
+    ("📦 Xizmatlar", "⭐ Premium"),
     ("⭐ Premium", "🤖 Bot yaratish"),
     ("💳 To'lov qilish", "👤 Hisobim"),
     ("🛒 Buyurtmalar", "💰 Pul ishlash"),
@@ -69,6 +72,7 @@ REPLIES = {
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 MENU_IMAGES = {
+    "🎮 Donat": "donat",
     "🧾 Katalog": "catalog",
     "📦 Xizmatlar": "services",
     "⭐ Premium": "premium",
@@ -133,6 +137,17 @@ def init_db():
                    product_name TEXT NOT NULL,
                    price INTEGER NOT NULL,
                    player_id TEXT NOT NULL,
+                   status TEXT NOT NULL DEFAULT 'new',
+                   created_at TEXT
+               )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS post_stars_orders (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   user_id INTEGER NOT NULL,
+                   username TEXT,
+                   post_link TEXT NOT NULL,
+                   stars INTEGER NOT NULL,
                    status TEXT NOT NULL DEFAULT 'new',
                    created_at TEXT
                )"""
@@ -240,6 +255,56 @@ dp = Dispatcher()
 
 class OrderFlow(StatesGroup):
     waiting_player_id = State()
+
+
+class PostStarsFlow(StatesGroup):
+    waiting_link = State()
+    waiting_stars = State()
+    confirm = State()
+
+
+class GiftFlow(StatesGroup):
+    waiting_request = State()
+
+
+async def notify_admins(bot: Bot, text: str):
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_message(admin_id, text)
+        except Exception as exc:
+            log.warning("Adminga xabar yuborilmadi %s: %s", admin_id, exc)
+
+
+def donat_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🎮 O'yinlarga donat", callback_data="d:games")],
+            [InlineKeyboardButton(text="🎁 Giftlar", callback_data="d:gifts")],
+            [InlineKeyboardButton(text="⭐ Post Stars", callback_data="d:post")],
+            [InlineKeyboardButton(text="🛍 Mening xaridlarim", callback_data="d:mine")],
+        ]
+    )
+
+
+def games_markup() -> InlineKeyboardMarkup | None:
+    games = list_games()
+    if not games:
+        return None
+    rows = [[InlineKeyboardButton(text=g["name"], callback_data=f"g:{g['id']}")] for g in games]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def my_orders_text(user_id: int) -> str:
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT id, product_name, price, status FROM shop_orders
+               WHERE user_id = ? ORDER BY id DESC LIMIT 10""",
+            (user_id,),
+        ).fetchall()
+    if not rows:
+        return "🛍 Sizda hali xaridlar yo'q."
+    lines = [f"#{r['id']} | {r['product_name']} | {fmt_price(r['price'])} | {r['status']}" for r in rows]
+    return "🛍 Oxirgi xaridlaringiz:\n\n" + "\n".join(lines)
 
 
 @dp.message(CommandStart())
@@ -369,6 +434,157 @@ async def got_player_id(message: Message, state: FSMContext, bot: Bot):
             )
         except Exception as exc:
             log.warning("Adminga xabar yuborilmadi %s: %s", admin_id, exc)
+
+
+@dp.message(F.text == "🎮 Donat")
+async def donat(message: Message):
+    await send_with_image(
+        message,
+        MENU_IMAGES["🎮 Donat"],
+        "🎮 Donat va Giftlar bo'limiga xush kelibsiz!\n\nO'zingizga kerakli xizmatni tanlang 👇",
+        reply_markup=donat_menu(),
+    )
+
+
+@dp.callback_query(F.data == "d:games")
+async def cb_d_games(call: CallbackQuery):
+    markup = games_markup()
+    if markup is None:
+        await call.answer("Hozircha o'yinlar yo'q.", show_alert=True)
+        return
+    await call.message.answer("🎮 O'yinni tanlang 👇", reply_markup=markup)
+    await call.answer()
+
+
+@dp.callback_query(F.data == "d:gifts")
+async def cb_d_gifts(call: CallbackQuery):
+    rows = [
+        [InlineKeyboardButton(text="🤖 Telegram-bot orqali", callback_data="gift:bot")],
+        [InlineKeyboardButton(text="🌐 Web App orqali", callback_data="gift:web")],
+    ]
+    await call.message.answer(
+        "🎁 Giftlar\n\nQaysi bo'lim orqali sotib olmoqchisiz?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await call.answer()
+
+
+@dp.callback_query(F.data == "gift:bot")
+async def cb_gift_bot(call: CallbackQuery, state: FSMContext):
+    await state.set_state(GiftFlow.waiting_request)
+    await call.message.answer(
+        "🎁 Gift so'rovingizni yozing: qabul qiluvchi @username va gift nomi."
+    )
+    await call.answer()
+
+
+@dp.message(GiftFlow.waiting_request)
+async def got_gift_request(message: Message, state: FSMContext, bot: Bot):
+    text = (message.text or "").strip()
+    await state.clear()
+    if not text:
+        await message.answer("❌ So'rov bo'sh. Qaytadan urinib ko'ring.")
+        return
+    with db() as conn:
+        cur = conn.execute(
+            """INSERT INTO shop_orders
+               (user_id, username, product_id, product_name, price, player_id, created_at)
+               VALUES (?, ?, 0, ?, 0, '-', ?)""",
+            (message.from_user.id, message.from_user.username, f"🎁 Gift: {text}", datetime.utcnow().isoformat()),
+        )
+        order_id = cur.lastrowid
+    await message.answer(f"✅ Gift so'rovingiz #{order_id} qabul qilindi. Admin narxni yuboradi.")
+    await notify_admins(
+        bot,
+        f"🎁 Yangi gift so'rovi #{order_id}\n{text}\nFoydalanuvchi: @{message.from_user.username or '—'} ({message.from_user.id})\n\nBajarilgach: /done {order_id}",
+    )
+
+
+@dp.callback_query(F.data == "gift:web")
+async def cb_gift_web(call: CallbackQuery):
+    if WEBAPP_URL:
+        from aiogram.types import WebAppInfo
+
+        markup = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="🌐 Web App'ni ochish", web_app=WebAppInfo(url=WEBAPP_URL))]]
+        )
+        await call.message.answer("🌐 Gift sotib olish uchun Web App'ni oching 👇", reply_markup=markup)
+    else:
+        await call.message.answer("🌐 Web App hali sozlanmagan. Admin bilan bog'laning.")
+    await call.answer()
+
+
+@dp.callback_query(F.data == "d:mine")
+async def cb_d_mine(call: CallbackQuery):
+    await call.message.answer(my_orders_text(call.from_user.id))
+    await call.answer()
+
+
+@dp.callback_query(F.data == "d:post")
+async def cb_d_post(call: CallbackQuery, state: FSMContext):
+    await state.set_state(PostStarsFlow.waiting_link)
+    await call.message.answer(
+        "⭐ Post Stars buyurtma\n\n1) Telegram kanal postining havolasini yuboring"
+    )
+    await call.answer()
+
+
+@dp.message(PostStarsFlow.waiting_link)
+async def post_link(message: Message, state: FSMContext):
+    link = (message.text or "").strip()
+    if not link.startswith("https://t.me/"):
+        await message.answer("❌ Havola noto'g'ri. Masalan: https://t.me/kanal/123")
+        return
+    await state.update_data(link=link)
+    await state.set_state(PostStarsFlow.waiting_stars)
+    await message.answer("2) Stars miqdorini kiriting (faqat raqam):")
+
+
+@dp.message(PostStarsFlow.waiting_stars)
+async def post_stars(message: Message, state: FSMContext):
+    text = (message.text or "").strip()
+    if not text.isdigit() or int(text) <= 0:
+        await message.answer("❌ Faqat musbat raqam kiriting.")
+        return
+    await state.update_data(stars=int(text))
+    await state.set_state(PostStarsFlow.confirm)
+    data = await state.get_data()
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Tasdiqlash", callback_data="ps:yes")],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="ps:no")],
+        ]
+    )
+    await message.answer(
+        f"3) Tasdiqlang:\n\nPost: {data['link']}\nStars: {data['stars']}\n\n"
+        "Admin buyurtmani qo'lda bajaradi.",
+        reply_markup=markup,
+    )
+
+
+@dp.callback_query(PostStarsFlow.confirm, F.data.in_({"ps:yes", "ps:no"}))
+async def post_confirm(call: CallbackQuery, state: FSMContext, bot: Bot):
+    if call.data == "ps:no":
+        await state.clear()
+        await call.message.answer("❌ Buyurtma bekor qilindi.")
+        await call.answer()
+        return
+    data = await state.get_data()
+    await state.clear()
+    with db() as conn:
+        cur = conn.execute(
+            """INSERT INTO post_stars_orders (user_id, username, post_link, stars, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (call.from_user.id, call.from_user.username, data["link"], data["stars"], datetime.utcnow().isoformat()),
+        )
+        order_id = cur.lastrowid
+    await call.message.answer(f"✅ Post Stars buyurtmangiz #{order_id} qabul qilindi. Admin tez orada bog'lanadi.")
+    await notify_admins(
+        bot,
+        f"⭐ Yangi Post Stars buyurtma #{order_id}\nPost: {data['link']}\nStars: {data['stars']}\n"
+        f"Foydalanuvchi: @{call.from_user.username or '—'} ({call.from_user.id})",
+    )
+    await call.answer()
 
 
 @dp.message(F.text == "🛒 Buyurtmalar")
